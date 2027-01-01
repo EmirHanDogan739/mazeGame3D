@@ -397,7 +397,7 @@ public class Pencere extends JFrame {
             + "Mermiler her seviyede/yeni labirentte yenilenir.</p>"
             + "<h2 style='color:#46d2ff;margin:10px 0 4px 0'>Modlar</h2>"
             + "<p><b>Normal Oyun:</b> 4 sabit labirent, seviye başına süre yenilenir (80 sn). "
-            + "<b>Rastgele Labirent:</b> her seviyede yeni üretilen 31×31 labirent (60 sn). "
+            + "<b>Rastgele Labirent:</b> her seviyede yeni üretilen 31×31 labirent (90 sn). "
             + "Her seviyede düşman sayısı artar.</p>"
             + "</body></html>";
         JLabel icerik = new JLabel(html);
