@@ -25,6 +25,7 @@ import java.util.Random;
 import javax.swing.JPanel;
 import javax.swing.Timer;
 
+
 public class RaycastPanel extends JPanel implements OyunPaneli {
 
     private static final int RENDER_KATSAYI = 2;      // dahili cozunurluk = panel / 2
@@ -59,6 +60,12 @@ public class RaycastPanel extends JPanel implements OyunPaneli {
     private long isaretZamani = 0;     // isabet isareti (X) zamani
     private long bosUyariZamani = 0;   // "MUHIMMAT YOK" uyari zamani
     private long atesIziZamani = 0;    // namlu izi cizgisi zamani
+
+    // --- pixel silah modeli (alt ortada) ---
+    private BufferedImage silahGorsel;
+    private BufferedImage alevGorsel;
+    private boolean haraketEdiyor = false;   // yururken sallanma artar
+    private double sarkma = 0;               // 0 = nisanda, 1 = asagi sarkmis (mermi bitince yumusak gecis)
 
     // --- cizim tamponlari ---
     private BufferedImage tampon;
@@ -100,6 +107,8 @@ public class RaycastPanel extends JPanel implements OyunPaneli {
         portalGorsel = Gorseller.portalSpriteUret();
         dusmanGorsel = new BufferedImage[3];
         for (int i = 0; i < 3; i++) dusmanGorsel[i] = Gorseller.dusmanSpriteUret(i);
+        silahGorsel = Gorseller.silahSpriteUret();
+        alevGorsel = Gorseller.namluAleviUret();
 
         girisKur();
         dusmanlariDizer();
@@ -229,6 +238,9 @@ public class RaycastPanel extends JPanel implements OyunPaneli {
         sonZaman = simdi;
 
         if (!durakladi && !yakalandi) guncelle(dt);
+        // silah, mermi bitince yumusakca asagi sarkar
+        double hedefSarkma = kurusun <= 0 ? 1.0 : 0.0;
+        sarkma += (hedefSarkma - sarkma) * Math.min(1.0, dt * 7.0);
         ciz();
         repaint();
     }
@@ -268,6 +280,7 @@ public class RaycastPanel extends JPanel implements OyunPaneli {
             if (!cakisiyor(nx, oy)) ox = nx;
             if (!cakisiyor(ox, ny)) oy = ny;
         }
+        haraketEdiyor = uzun > 1e-9;
 
         // dusmanlar
         int oHx = (int) ox, oHy = (int) oy;
@@ -579,13 +592,10 @@ public class RaycastPanel extends JPanel implements OyunPaneli {
         if (haritaGoster && !yakalandi) miniHaritaCiz(g, pw);
 
         long t = System.currentTimeMillis();
-        // namlu izi: sag alttan nisangaha dogru kisaca parlayan cizgi
-        double izOran = (t - atesIziZamani) / 130.0;
-        if (izOran >= 0 && izOran < 1 && !yakalandi) {
-            g.setStroke(new BasicStroke(2.5f));
-            g.setColor(new Color(255, 240, 180, (int) (150 * (1 - izOran))));
-            g.drawLine((int) (pw * 0.72), ph - 8, pw / 2, ph / 2);
-        }
+
+        // pixel silah modeli (ortada, Wolfenstein tarzi; namlu alevi ve geri tepme ile)
+        silahCiz(g, pw, ph, t);
+
         // isabet isareti: nisangahda kirmizi X
         double isaretOran = (t - isaretZamani) / 200.0;
         if (isaretOran >= 0 && isaretOran < 1) {
@@ -604,21 +614,62 @@ public class RaycastPanel extends JPanel implements OyunPaneli {
             g.drawString(m, (pw - g.getFontMetrics().stringWidth(m)) / 2, ph / 2 - 26);
         }
 
-        // mermi gostergesi (sag alt)
+        // mermi gostergesi (sol alt; alt ortada silah var)
         g.setFont(new Font("SansSerif", Font.BOLD, 16));
         g.setColor(kurusun > 0 ? new Color(255, 230, 160, 225) : new Color(255, 90, 80, 235));
         String kurusunMetni = "KURŞUN: " + kurusun;
-        g.drawString(kurusunMetni, pw - 16 - g.getFontMetrics().stringWidth(kurusunMetni), ph - 34);
+        g.drawString(kurusunMetni, 16, ph - 34);
 
-        // alt ipucu satiri
+        // ust sol ipucu satiri
         g.setFont(new Font("SansSerif", Font.PLAIN, 12));
         g.setColor(new Color(255, 255, 255, 130));
-        String ipucu = "W A S D / ↑↓ hareket   ←→ dön   Boşluk/Tık: ateş   M harita   ESC menü";
-        g.drawString(ipucu, (pw - g.getFontMetrics().stringWidth(ipucu)) / 2, ph - 10);
+        g.drawString("WASD hareket • ←→ dön • Boşluk/Tık ateş • M harita • ESC menü", 14, 24);
 
         if (yakalandi) Gorseller.oyunBittiCiz(g, pw, ph, System.currentTimeMillis());
         else if (durakladi) Gorseller.durakladiCiz(g, pw, ph);
         g.dispose();
+    }
+
+    /**
+     * Pixel silah modeli — Wolfenstein 3D tarzi: ekranin alt ortasinda, arkadan gorunum,
+     * namlu iceri (ekrana) bakar. Dondurme yok; yururken saga-sola sallanir (8 sekli),
+     * atista asagi geri teper, sungun ustunde pixel namlu alevi.
+     * Mermi bitince silah yumusakca ekranin altina cekilir (sarkma 0 -> 1).
+     */
+    private void silahCiz(Graphics2D g, int pw, int ph, long t) {
+        if (silahGorsel == null) return;
+        int gw = silahGorsel.getWidth(), gh = silahGorsel.getHeight();
+        int piksel = Math.max(4, Math.min(8, ph / 100));
+        int sx = gw * piksel, sy = gh * piksel;
+
+        // sallanma: yururken daha genis ve hizli (x = sin, y = |cos|)
+        double genlik = haraketEdiyor ? 6.0 : 1.5;
+        double hiz = haraketEdiyor ? 9.0 : 2.0;
+        double bx = Math.sin(t / 1000.0 * hiz) * genlik;
+        double by = Math.abs(Math.cos(t / 1000.0 * hiz)) * genlik * 0.6;
+
+        // geri tepme (atis anindan itibaren ~180 ms): silah asagi iner
+        double e = 1.0 - (t - atesIziZamani) / 180.0;
+        if (e < 0 || e > 1) e = 0;
+
+        int solX = pw / 2 - sx / 2 + (int) bx;
+        int altY = ph + 10 + (int) (by + e * 22 + sarkma * (sy * 0.55));  // govde ekranin alt kenarina oturur
+
+        Graphics2D gs = (Graphics2D) g.create();
+        gs.setRenderingHint(RenderingHints.KEY_INTERPOLATION, RenderingHints.VALUE_INTERPOLATION_NEAREST_NEIGHBOR);
+        gs.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_OFF);
+        gs.drawImage(silahGorsel, solX, altY - sy, sx, sy, null);
+
+        // namlu alevi (~80 ms): sungun ustunde, zamanla kuculur
+        double f = 1.0 - (t - atesIziZamani) / 80.0;
+        if (f > 0 && f <= 1) {
+            double boyut = piksel * 1.2 * (0.4 + 0.6 * f);
+            int fl = (int) (alevGorsel.getWidth() * boyut), fh = (int) (alevGorsel.getHeight() * boyut);
+            int fx = solX + sx / 2 - fl / 2;
+            int fy = altY - sy - fh + piksel * 2;   // hafifçe sungu ustune biner
+            gs.drawImage(alevGorsel, fx, fy, fl, fh, null);
+        }
+        gs.dispose();
     }
 
     private void miniHaritaCiz(Graphics2D g, int pw) {

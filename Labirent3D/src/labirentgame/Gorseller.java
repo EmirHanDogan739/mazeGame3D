@@ -11,10 +11,7 @@ import java.awt.geom.Ellipse2D;
 import java.awt.geom.Path2D;
 import java.awt.image.BufferedImage;
 
-/**
- * Ortak cizim yardimcilari: dusman/portal sprite uretimi ve ekran ustu katmanlar.
- * Sprite'lar bir kez uretilip bellekte tutulur (harici dosya gerekmez).
- */
+
 public final class Gorseller {
 
     private Gorseller() {}
@@ -127,6 +124,88 @@ public final class Gorseller {
 
         g.dispose();
         return img;
+    }
+
+    // ------------------------------------------------------------------
+    // PIXEL SILAH MODELI (36x18, ARKADAN gorunum, Wolfenstein tarzi ortada tutulur)
+    // Ustten alta: arka nisangah -> sungu -> govde+serit
+    // Parcalar prosedurel cizilir; ekranda en-yakin-komsu ile buyutulerek cizilir.
+    // ------------------------------------------------------------------
+    public static BufferedImage silahSpriteUret() {
+        PikselTuval t = new PikselTuval(36, 18);
+        int K = 0xFF1A1C26;  // kontur
+        int M = 0xFF5C647A;  // orta celik
+        int L = 0xFFA5AFC8;  // acik celik (parilti)
+        int D = 0xFF363C4C;  // koyu celik
+        int D2 = 0xFF262A36; // horoz (en koyu)
+        int C = 0xFF46D2FF;  // turkuaz serit
+
+        // govde + turkuaz serit
+        t.dikdortgen(13, 14, 10, 4, D);
+        t.dikdortgen(14, 15, 8, 2, C);
+        t.cerceve(13, 14, 10, 4, K);
+
+        // sungu (arka ucu): perspektifle yukari dogru daralan yamuk
+        //  - ust satir kontur, altinda parilti satiri, sol isik seridi, alt bant koyu, ortada horoz
+        for (int y = 2; y <= 13; y++) {
+            int genislik = 8 + (int) Math.round((y - 2) * 4.0 / 11.0);
+            int x0 = 18 - genislik / 2;
+            int renk = (y == 2) ? K : (y == 3 ? L : (y >= 11 ? D : M));
+            t.dikdortgen(x0, y, genislik, 1, renk);
+            if (y > 2) {
+                t.nokta(x0, y, K);                     // sol kontur
+                t.nokta(x0 + genislik - 1, y, K);       // sag kontur
+                if (y < 11) t.nokta(x0 + 1, y, L);      // sol isik seridi
+            }
+        }
+        t.dikdortgen(16, 8, 4, 3, D2);                  // horoz
+
+        // arka nisangah (çentikli iki direk)
+        t.dikdortgen(14, 0, 8, 2, K);
+        t.dikdortgen(15, 0, 2, 2, L);
+        t.dikdortgen(19, 0, 2, 2, L);
+
+        return t.gorsel();
+    }
+
+    /** Namlu alevi (16x16): beyaz cekirdek, sari elmas, turuncu kose isinlari. */
+    public static BufferedImage namluAleviUret() {
+        PikselTuval t = new PikselTuval(16, 16);
+        int beyaz = 0xFFFFFFFF, sari = 0xFFFFE866, turuncu = 0xFFFF8C2E;
+        for (int y = 0; y < 16; y++) {
+            for (int x = 0; x < 16; x++) {
+                int dx = x - 7, dy = y - 7;
+                int d = Math.abs(dx) + Math.abs(dy);
+                if (d <= 2) t.nokta(x, y, beyaz);
+                else if (d <= 6) t.nokta(x, y, sari);
+                else if (Math.abs(dx) == Math.abs(dy)) t.nokta(x, y, turuncu);
+            }
+        }
+        return t.gorsel();
+    }
+
+    /** Kucuk piksel tuvali: seffaf ARGB, piksel piksel cizim yardimcilari. */
+    private static final class PikselTuval {
+        private final int w, h;
+        private final int[] p;
+        PikselTuval(int w, int h) { this.w = w; this.h = h; p = new int[w * h]; }
+        void nokta(int x, int y, int c) {
+            if (x >= 0 && y >= 0 && x < w && y < h) p[y * w + x] = c;
+        }
+        void dikdortgen(int x, int y, int gw, int gh, int c) {
+            for (int yy = y; yy < y + gh; yy++) for (int xx = x; xx < x + gw; xx++) nokta(xx, yy, c);
+        }
+        void cerceve(int x, int y, int gw, int gh, int c) {
+            dikdortgen(x, y, gw, 1, c);
+            dikdortgen(x, y + gh - 1, gw, 1, c);
+            dikdortgen(x, y, 1, gh, c);
+            dikdortgen(x + gw - 1, y, 1, gh, c);
+        }
+        BufferedImage gorsel() {
+            BufferedImage img = new BufferedImage(w, h, BufferedImage.TYPE_INT_ARGB);
+            img.setRGB(0, 0, w, h, p, 0, w);
+            return img;
+        }
     }
 
     // ------------------------------------------------------------------

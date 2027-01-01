@@ -13,6 +13,7 @@ import java.util.Random;
 import javax.swing.JPanel;
 import javax.swing.Timer;
 
+
 public class UsedLabirentPanel extends JPanel implements OyunPaneli {
     private int[][] labirent;
     private int size = 25;

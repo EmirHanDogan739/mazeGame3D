@@ -6,6 +6,7 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Random;
 
+
 public class Enemy {
 
     public static final double ALGI_MESAFESI = 8.0;   // oyuncuyu bu kadar yakinlikta gorur (hucre)

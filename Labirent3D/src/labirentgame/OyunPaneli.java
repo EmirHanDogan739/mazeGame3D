@@ -1,5 +1,6 @@
 package labirentgame;
 
+
 public interface OyunPaneli {
 
     /** Oyun dongusunu/sonsuz donguyu durdurur (ana menuye donus, sure bitisi vb). */

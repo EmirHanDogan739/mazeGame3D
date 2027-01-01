@@ -34,10 +34,11 @@ import javax.swing.JTextArea;
 import javax.swing.SwingUtilities;
 import javax.swing.Timer;
 
+
 public class Pencere extends JFrame {
 
     private static final int NORMAL_SURE = 80;
-    private static final int RASTGELE_SURE = 90;
+    private static final int RASTGELE_SURE = 60;
     private static final Color VURGU_MAVI = new Color(70, 210, 255);
     private static final Color VURGU_MOR = new Color(150, 120, 255);
     private static final Color VURGU_YESIL = new Color(80, 230, 150);
