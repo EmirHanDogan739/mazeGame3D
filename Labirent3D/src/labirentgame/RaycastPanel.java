@@ -38,6 +38,7 @@ public class RaycastPanel extends JPanel implements OyunPaneli {
     final List<Enemy> dusmanlar = new ArrayList<>();
     double ox = 1.5, oy = 1.5;   // oyuncunun surekli konumu (hucre merkezi 1,1)
     boolean yakalandi = false;
+    int kurusun = 0;             // kalan mermi (dusman sayisi - 1)
 
     private int[][] labirent;
     private int gz, gy;          // labirent olculeri
@@ -51,6 +52,13 @@ public class RaycastPanel extends JPanel implements OyunPaneli {
     private final Runnable cikisUlasildi;  // cikisa ulasilinca (normal: HUD+rakam, rastgele: yeni labirent)
     private final Runnable menuyeDon;
     private final Runnable tekrarZamanla;
+    private final java.util.function.IntConsumer kurusunBildirici; // mermi degisince HUD'u uyarr
+
+    // --- silah efektleri ---
+    private final List<OlumEfekti> olumEfektleri = new ArrayList<>();
+    private long isaretZamani = 0;     // isabet isareti (X) zamani
+    private long bosUyariZamani = 0;   // "MUHIMMAT YOK" uyari zamani
+    private long atesIziZamani = 0;    // namlu izi cizgisi zamani
 
     // --- cizim tamponlari ---
     private BufferedImage tampon;
@@ -70,7 +78,8 @@ public class RaycastPanel extends JPanel implements OyunPaneli {
     private long sonZaman = System.nanoTime();
 
     public RaycastPanel(int[][] labirent, int dusmanAdeti, int seviye, boolean rastgeleMod,
-                        Runnable cikisUlasildi, Runnable menuyeDon, Runnable tekrarZamanla) {
+                        Runnable cikisUlasildi, Runnable menuyeDon, Runnable tekrarZamanla,
+                        java.util.function.IntConsumer kurusunBildirici) {
         this.labirent = labirent;
         this.gz = labirent[0].length;
         this.gy = labirent.length;
@@ -82,6 +91,7 @@ public class RaycastPanel extends JPanel implements OyunPaneli {
         this.cikisUlasildi = cikisUlasildi;
         this.menuyeDon = menuyeDon;
         this.tekrarZamanla = tekrarZamanla;
+        this.kurusunBildirici = kurusunBildirici;
 
         setBackground(Color.BLACK);
         setFocusable(true);
@@ -165,6 +175,9 @@ public class RaycastPanel extends JPanel implements OyunPaneli {
     private void dusmanlariDizer() {
         double tabanSure = Math.max(0.34, 0.45 - 0.02 * (seviye - 1));
         Enemy.uret(dusmanlar, labirent, 1, 1, cikisX, cikisY, dusmanAdeti, tabanSure, rng);
+        // mermi = dusman sayisi - 1 (bayat bir tasarim: herkesi vuremezsin, secim yap)
+        kurusun = Math.max(0, dusmanAdeti - 1);
+        if (kurusunBildirici != null) kurusunBildirici.accept(kurusun);
     }
 
     // ------------------------------------------------------------------
@@ -178,6 +191,7 @@ public class RaycastPanel extends JPanel implements OyunPaneli {
                 if (kod == KeyEvent.VK_ESCAPE) { menuyeDon.run(); }
                 else if (kod == KeyEvent.VK_R && yakalandi) { tekrarZamanla.run(); }
                 else if (kod == KeyEvent.VK_M) { haritaGoster = !haritaGoster; }
+                else if (kod == KeyEvent.VK_SPACE) { atesEt(); }
             }
             @Override public void keyReleased(KeyEvent e) {
                 int kod = e.getKeyCode();
@@ -185,7 +199,10 @@ public class RaycastPanel extends JPanel implements OyunPaneli {
             }
         });
         addMouseListener(new MouseAdapter() {
-            @Override public void mousePressed(MouseEvent e) { requestFocusInWindow(); }
+            @Override public void mousePressed(MouseEvent e) {
+                requestFocusInWindow();
+                if (e.getButton() == MouseEvent.BUTTON1) atesEt();
+            }
         });
         addFocusListener(new FocusAdapter() {
             @Override public void focusGained(FocusEvent e) { durakladi = false; }
@@ -307,6 +324,69 @@ public class RaycastPanel extends JPanel implements OyunPaneli {
     }
 
     // ------------------------------------------------------------------
+    // SILAH — hitscan atis: nisangah isini ilk dusmana / duvara gider
+    // ------------------------------------------------------------------
+    void atesEt() {
+        if (yakalandi || durakladi) return;
+        if (kurusun <= 0) {
+            bosUyariZamani = System.currentTimeMillis();
+            return;
+        }
+        kurusun--;
+        if (kurusunBildirici != null) kurusunBildirici.accept(kurusun);
+        atesIziZamani = System.currentTimeMillis();
+
+        double dirX = Math.cos(aci), dirY = Math.sin(aci);
+        double duvarMesafe = duvarMesafesi(dirX, dirY);
+
+        // isine en yakin, duvardan once gelen dusmani bul
+        Enemy hedef = null;
+        double enYakinProj = Double.MAX_VALUE;
+        for (Enemy d : dusmanlar) {
+            double vx = d.fx - ox, vy = d.fy - oy;
+            double proj = vx * dirX + vy * dirY;            // isin boyunca ilerleme
+            if (proj <= 0.1 || proj >= duvarMesafe) continue; // arkamda veya duvar ardinda
+            double dik = Math.abs(vx * dirY - vy * dirX);   // isinden yana sapma
+            if (dik <= 0.34 && proj < enYakinProj) { hedef = d; enYakinProj = proj; }
+        }
+        if (hedef != null) {
+            dusmanlar.remove(hedef);
+            olumEfektleri.add(new OlumEfekti(hedef.fx, hedef.fy, hedef.tip));
+            isaretZamani = System.currentTimeMillis();
+            Toolkit.getDefaultToolkit().beep();
+        }
+    }
+
+    /** Bakis yonunde ilk duvara kadar isin uzunlugu. */
+    private double duvarMesafesi(double dirX, double dirY) {
+        int hucreX = (int) ox, hucreY = (int) oy;
+        double yanDeltaX = (dirX == 0) ? 1e30 : Math.abs(1 / dirX);
+        double yanDeltaY = (dirY == 0) ? 1e30 : Math.abs(1 / dirY);
+        int adimX, adimY;
+        double yanMesX, yanMesY;
+        if (dirX < 0) { adimX = -1; yanMesX = (ox - hucreX) * yanDeltaX; }
+        else          { adimX = 1;  yanMesX = (hucreX + 1.0 - ox) * yanDeltaX; }
+        if (dirY < 0) { adimY = -1; yanMesY = (oy - hucreY) * yanDeltaY; }
+        else          { adimY = 1;  yanMesY = (hucreY + 1.0 - oy) * yanDeltaY; }
+        for (int adim = 0; adim < 128; adim++) {
+            double mesafe;
+            if (yanMesX < yanMesY) { mesafe = yanMesX; yanMesX += yanDeltaX; hucreX += adimX; }
+            else                   { mesafe = yanMesY; yanMesY += yanDeltaY; hucreY += adimY; }
+            if (hucreX < 0 || hucreY < 0 || hucreX >= gz || hucreY >= gy) return mesafe;
+            if (labirent[hucreY][hucreX] == 1) return mesafe;
+        }
+        return GORUS_SINIRI;
+    }
+
+    /** Oldurulen dusmanin kisa surede solerek kaybolmasi. */
+    private static final class OlumEfekti {
+        final double x, y;
+        final int tip;
+        final long zaman = System.currentTimeMillis();
+        OlumEfekti(double x, double y, int tip) { this.x = x; this.y = y; this.tip = tip; }
+    }
+
+    // ------------------------------------------------------------------
     // 3D RENDER
     // ------------------------------------------------------------------
     private void ciz() {
@@ -399,6 +479,15 @@ public class RaycastPanel extends JPanel implements OyunPaneli {
         double portalOlcek = 0.94 + 0.05 * Math.sin(simdiMs / 300.0);
         spriteListesi.add(new Sprite(portalGorsel, cikisX + 0.5, cikisY + 0.5, 0.95 * portalOlcek));
         for (Enemy d : dusmanlar) spriteListesi.add(new Sprite(dusmanGorsel[d.tip], d.fx, d.fy, 0.74));
+        // oldurulen dusmanlar kisa surede solerek kaybolur
+        for (int i = olumEfektleri.size() - 1; i >= 0; i--) {
+            OlumEfekti o = olumEfektleri.get(i);
+            double gecen = (simdiMs - o.zaman) / 500.0;
+            if (gecen >= 1.0) { olumEfektleri.remove(i); continue; }
+            Sprite os = new Sprite(dusmanGorsel[o.tip], o.x, o.y, 0.74);
+            os.alfaCarpan = (float) (1.0 - gecen);
+            spriteListesi.add(os);
+        }
 
         double invDet = 1.0 / (duzX * dirY - dirX * duzY);
         for (Sprite s : spriteListesi) {
@@ -431,7 +520,7 @@ public class RaycastPanel extends JPanel implements OyunPaneli {
                     int texY = (y - ustY) * gH / spriteH;
                     if (texY < 0 || texY >= gH) continue;
                     int kaynak = spritePiksel[texY * gW + texX];
-                    int alfa = (kaynak >>> 24);
+                    int alfa = (int) ((kaynak >>> 24) * s.alfaCarpan);
                     if (alfa < 12) continue;
                     int hedef = piksel[y * tw + x];
                     int sr = ((kaynak >> 16) & 255) * sisF >> 8;
@@ -454,6 +543,7 @@ public class RaycastPanel extends JPanel implements OyunPaneli {
         final double x, y;
         final double yukseklikOrani;
         double derinlik, yatay;
+        float alfaCarpan = 1.0f;   // olum efektinde zamanla azalir
         Sprite(BufferedImage gorsel, double x, double y, double yukseklikOrani) {
             this.gorsel = gorsel;
             this.x = x;
@@ -488,10 +578,42 @@ public class RaycastPanel extends JPanel implements OyunPaneli {
 
         if (haritaGoster && !yakalandi) miniHaritaCiz(g, pw);
 
+        long t = System.currentTimeMillis();
+        // namlu izi: sag alttan nisangaha dogru kisaca parlayan cizgi
+        double izOran = (t - atesIziZamani) / 130.0;
+        if (izOran >= 0 && izOran < 1 && !yakalandi) {
+            g.setStroke(new BasicStroke(2.5f));
+            g.setColor(new Color(255, 240, 180, (int) (150 * (1 - izOran))));
+            g.drawLine((int) (pw * 0.72), ph - 8, pw / 2, ph / 2);
+        }
+        // isabet isareti: nisangahda kirmizi X
+        double isaretOran = (t - isaretZamani) / 200.0;
+        if (isaretOran >= 0 && isaretOran < 1) {
+            g.setStroke(new BasicStroke(2.2f));
+            g.setColor(new Color(255, 70, 60, (int) (235 * (1 - isaretOran))));
+            int cxp = pw / 2, cyp = ph / 2, r = 9;
+            g.drawLine(cxp - r, cyp - r, cxp + r, cyp + r);
+            g.drawLine(cxp - r, cyp + r, cxp + r, cyp - r);
+        }
+        // mermi bitti uyarisi
+        double bosOran = (t - bosUyariZamani) / 700.0;
+        if (bosOran >= 0 && bosOran < 1 && !yakalandi) {
+            g.setFont(new Font("SansSerif", Font.BOLD, 15));
+            g.setColor(new Color(255, 150, 140, (int) (210 * (1 - bosOran))));
+            String m = "MÜHİMMAT YOK";
+            g.drawString(m, (pw - g.getFontMetrics().stringWidth(m)) / 2, ph / 2 - 26);
+        }
+
+        // mermi gostergesi (sag alt)
+        g.setFont(new Font("SansSerif", Font.BOLD, 16));
+        g.setColor(kurusun > 0 ? new Color(255, 230, 160, 225) : new Color(255, 90, 80, 235));
+        String kurusunMetni = "KURŞUN: " + kurusun;
+        g.drawString(kurusunMetni, pw - 16 - g.getFontMetrics().stringWidth(kurusunMetni), ph - 34);
+
         // alt ipucu satiri
         g.setFont(new Font("SansSerif", Font.PLAIN, 12));
         g.setColor(new Color(255, 255, 255, 130));
-        String ipucu = "W A S D / ↑↓ hareket   ←→ dön   M harita   ESC menü";
+        String ipucu = "W A S D / ↑↓ hareket   ←→ dön   Boşluk/Tık: ateş   M harita   ESC menü";
         g.drawString(ipucu, (pw - g.getFontMetrics().stringWidth(ipucu)) / 2, ph - 10);
 
         if (yakalandi) Gorseller.oyunBittiCiz(g, pw, ph, System.currentTimeMillis());

@@ -55,7 +55,7 @@ public class Pencere extends JFrame {
     private CardLayout kartlar;
     private JPanel oyunAlani;
     private JPanel yanPanel;
-    private JLabel sureEtiket, seviyeEtiket, modEtiket;
+    private JLabel sureEtiket, seviyeEtiket, modEtiket, kurusunEtiket;
     private JTextArea kontrolAlani;
     private MenuPanel menuPanel;
 
@@ -127,6 +127,15 @@ public class Pencere extends JFrame {
         p.add(seviyeEtiket, g);
 
         g.gridy++; g.insets = new Insets(6, 0, 0, 0);
+        kucukEtiket("KURŞUN", new Color(150, 160, 185), g, p);
+
+        kurusunEtiket = new JLabel("—", JLabel.CENTER);
+        kurusunEtiket.setFont(new Font("SansSerif", Font.BOLD, 36));
+        kurusunEtiket.setForeground(new Color(255, 120, 100));
+        g.gridy++; g.insets = new Insets(0, 0, 10, 0);
+        p.add(kurusunEtiket, g);
+
+        g.gridy++; g.insets = new Insets(6, 0, 0, 0);
         kucukEtiket("MOD", new Color(150, 160, 185), g, p);
 
         modEtiket = new JLabel("—", JLabel.CENTER);
@@ -194,6 +203,7 @@ public class Pencere extends JFrame {
         seviye = 1;
         sureEtiket.setText("—");
         seviyeEtiket.setText("1");
+        kurusunEtiket.setText("—");
         modEtiket.setText("—");
         yanPanel.setVisible(false);
         kartlar.show(kartAlani, "MENU");
@@ -219,16 +229,17 @@ public class Pencere extends JFrame {
         if (ucBoyutlu) {
             int[][] baslangic = rastgele ? rastgeleLabirentUret() : Labirentler.KOLAY;
             RaycastPanel rp = new RaycastPanel(baslangic, dusman, seviye, rastgele,
-                    this::cikisUlasildi, this::menuGoster, this::tekrarBaslat);
+                    this::cikisUlasildi, this::menuGoster, this::tekrarBaslat, this::kurusunGoster);
             panel = rp;
             aktifOyun = rp;
         } else if (rastgele) {
             UsedLabirentPanel p = new UsedLabirentPanel(rastgeleLabirentUret(), dusman, seviye,
-                    this::rastgeleKazanildi, this::menuGoster, this::tekrarBaslat);
+                    this::rastgeleKazanildi, this::menuGoster, this::tekrarBaslat, this::kurusunGoster);
             panel = p;
             aktifOyun = p;
         } else {
-            LabirentPanel p = new LabirentPanel(this::seviyeAtlandi, this::menuGoster, this::tekrarBaslat);
+            LabirentPanel p = new LabirentPanel(this::seviyeAtlandi, this::menuGoster,
+                    this::tekrarBaslat, this::kurusunGoster);
             panel = p;
             aktifOyun = p;
         }
@@ -252,6 +263,11 @@ public class Pencere extends JFrame {
     private void cikisUlasildi() {
         if (rastgeleMod) rastgeleKazanildi();
         else seviyeAtlandi();
+    }
+
+    /** Paneller mermi sayisi degistikce buraya bildirir (dusman sayisi - 1 kurali). */
+    private void kurusunGoster(int adet) {
+        kurusunEtiket.setText(String.valueOf(adet));
     }
 
     /** Normal modda her seviyede: HUD + süre yenile (panel labirenti kendi değiştirir). */
@@ -336,15 +352,17 @@ public class Pencere extends JFrame {
                     W / S      ileri – geri
                     A / D      yan kayma
                     ← → (Q/E)  dönme
+                    Boşluk/Tık ateş
                     M          mini harita aç/kapa
                     ESC        ana menü
-                    Yakalanmadan çıkış portiline ulaş!""");
+                    Mermi = düşman − 1; isabetli atış öldürür!""");
         } else {
             kontrolAlani.setText("""
                     2D GÖRÜNÜM
                     W A S D / Ok tuşları   hücre hücre hareket
+                    Boşluk    son gittiğin yöne ateş
                     ESC        ana menü
-                    Düşmanlar yaklaşınca gözleri parlar!""");
+                    Mermi = düşman − 1; seçmeli vur!""");
         }
     }
 
@@ -371,6 +389,11 @@ public class Pencere extends JFrame {
             + "<b>ESC</b> ana menü &nbsp;•&nbsp; <b>R</b> yakalanınca tekrar dene</p>"
             + "<h2 style='color:#46d2ff;margin:10px 0 4px 0'>Kontroller — 2D Görünüm</h2>"
             + "<p><b>W A S D</b> veya <b>ok tuşları</b> ile hücre hücre hareket.</p>"
+            + "<h2 style='color:#46d2ff;margin:10px 0 4px 0'>Silah</h2>"
+            + "<p><b>Boşluk</b> veya <b>sol tık</b> ile ateş edersin; nereye bakıyorsan oraya "
+            + "isabetli atış düşmanı öldürür. <b style='color:#ff7864'>Mermi sayısı = düşman sayısı − 1</b>: "
+            + "yani herkesi vuramazsın — kimi vureceğini seç, gerisinden kaç! "
+            + "Mermiler her seviyede/yeni labirentte yenilenir.</p>"
             + "<h2 style='color:#46d2ff;margin:10px 0 4px 0'>Modlar</h2>"
             + "<p><b>Normal Oyun:</b> 4 sabit labirent, seviye başına süre yenilenir (80 sn). "
             + "<b>Rastgele Labirent:</b> her seviyede yeni üretilen 31×31 labirent (60 sn). "

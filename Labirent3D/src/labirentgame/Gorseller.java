@@ -11,6 +11,10 @@ import java.awt.geom.Ellipse2D;
 import java.awt.geom.Path2D;
 import java.awt.image.BufferedImage;
 
+/**
+ * Ortak cizim yardimcilari: dusman/portal sprite uretimi ve ekran ustu katmanlar.
+ * Sprite'lar bir kez uretilip bellekte tutulur (harici dosya gerekmez).
+ */
 public final class Gorseller {
 
     private Gorseller() {}
